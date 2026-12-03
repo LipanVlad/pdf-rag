@@ -1,8 +1,26 @@
-import { useState } from 'react'
+import { useState, useEffect, type FormEvent } from 'react'
+
+interface PdfDocumentResponse {
+    id: number;
+    fileName: string;
+    fileSize: number;
+    uploadTimestamp: string;
+    chunkCount: number;
+}
+
+interface SourceChunk {
+    id: string;
+    text: string;
+    score?: number | null;
+    metadata: {
+        pdfDocumentName?: string;
+        page_number?: number;
+    };
+}
 
 interface ChatResponse {
     message: string;
-    sources: any[];
+    sources: SourceChunk[];
 }
 
 interface ChatEntry {
@@ -15,9 +33,34 @@ function ChatBox() {
     const [history, setHistory] = useState<ChatEntry[]>([])
     const [errorMessage, setErrorMessage] = useState("")
     const [isLoading, setIsLoading] = useState(false)
-    const [sources, setSources] = useState<any[]>([])
+    const [sources, setSources] = useState<SourceChunk[]>([])
+    const [documents, setDocuments] = useState<PdfDocumentResponse[]>([])
+    const [selectedDocIds, setSelectedDocIds] = useState<number[]>([])
 
-    async function askQuestion(e) {
+    useEffect(() => {
+        async function loadDocuments() {
+            try {
+                const response = await fetch("http://localhost:8080/api/documents")
+                if (!response.ok) return
+                const data: PdfDocumentResponse[] = await response.json()
+                setDocuments(data)
+            } catch (error) {
+                console.error("[Chat] Failed to load documents:", error)
+            }
+        }
+        loadDocuments()
+    }, [])
+
+    function toggleDocument(id: number) {
+        if (selectedDocIds.includes(id)) {
+            const updated = selectedDocIds.filter((docId) => docId !== id)
+            setSelectedDocIds(updated)
+        } else {
+            setSelectedDocIds([...selectedDocIds, id])
+        }
+    }
+
+    async function askQuestion(e: FormEvent) {
         e.preventDefault()
         setErrorMessage("")
         if (!question.trim()) return
@@ -26,7 +69,10 @@ function ChatBox() {
             const response = await fetch("http://localhost:8080/api/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ userQuery: question })
+                body: JSON.stringify({
+                    userQuery: question,
+                    documentIds: selectedDocIds
+                })
             })
             const data: ChatResponse = await response.json()
             if (!response.ok) {
@@ -48,6 +94,35 @@ function ChatBox() {
     return (
         <section>
             <h2>2. Ask a Question</h2>
+
+            <div>
+                <h3>PDF Vault</h3>
+                <p>
+                    {selectedDocIds.length === 0
+                        ? "Searching: All PDFs"
+                        : `Searching: ${selectedDocIds.length} selected PDF(s)`}
+                </p>
+                {documents.map((doc) => (
+                    <div key={doc.id}>
+                        <label>
+                            <input
+                                type="checkbox"
+                                checked={selectedDocIds.includes(doc.id)}
+                                onChange={() => toggleDocument(doc.id)}
+                            />
+                            {" "}{doc.fileName} ({doc.chunkCount} chunks)
+                        </label>
+                    </div>
+                ))}
+                {selectedDocIds.length > 0 && (
+                    <button type="button" onClick={() => setSelectedDocIds([])}>
+                        Clear Selection
+                    </button>
+                )}
+            </div>
+
+            <hr />
+
             <form onSubmit={(e) => askQuestion(e)}>
                 <input
                 type={"text"}
@@ -69,14 +144,21 @@ function ChatBox() {
                 </div>
             ))}
 
-            {
-                sources.map((chunk) => (
-                <div key={chunk.id}>
-                    <p>Pdf name: {chunk.metadata.pdfDocumentName}</p>
-                    <p>Page {chunk.metadata.page_number}</p>
-                    <p>{chunk.text}</p>
+            {sources.length > 0 && (
+                <div>
+                    <h3>Raw Source Chunks ({sources.length})</h3>
+                    {sources.map((chunk) => (
+                        <div key={chunk.id}>
+                            <p>Pdf name: {chunk.metadata.pdfDocumentName}</p>
+                            <p>Page {chunk.metadata.page_number}</p>
+                            <p>
+                                Match: {chunk.score != null ? `${Math.round(chunk.score * 100)}%` : "N/A"}
+                            </p>
+                            <p>{chunk.text}</p>
+                        </div>
+                    ))}
                 </div>
-            ))}
+            )}
         </section>
     )
 }

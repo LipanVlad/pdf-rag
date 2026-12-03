@@ -21,7 +21,10 @@ public class ChatController {
 
     @PostMapping("/api/chat")
     public ResponseEntity<ChatResponse> getChatResponse(@Valid @RequestBody ChatRequest chatRequest){
-        ChatResponse chatResponse = chatService.generateChatResponse(chatRequest.userQuery());
+        ChatResponse chatResponse = chatService.generateChatResponse(
+                chatRequest.userQuery(),
+                chatRequest.documentIds()
+        );
         return ResponseEntity.status(HttpStatus.OK).body(chatResponse);
     }
 }

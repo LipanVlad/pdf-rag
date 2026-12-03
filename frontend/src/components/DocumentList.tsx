@@ -16,6 +16,7 @@ function DocumentList({ refreshList }: DocumentListProps) {
     const [responseMessage, setResponseMessage] = useState<string>("")
 
     async function loadDocuments() {
+        setResponseMessage("")
         try {
             const response = await fetch("http://localhost:8080/api/documents")
             if (!response.ok) {
@@ -34,6 +35,12 @@ function DocumentList({ refreshList }: DocumentListProps) {
     useEffect(() => {
         loadDocuments()
     }, [refreshList])
+
+    useEffect(() => {
+        if (!responseMessage) return
+        const timer = setTimeout(() => setResponseMessage(""), 3000)
+        return () => clearTimeout(timer)
+    }, [responseMessage])
 
     async function deleteDoc(deletedDocId: number) {
         setResponseMessage("")
@@ -66,7 +73,7 @@ function DocumentList({ refreshList }: DocumentListProps) {
                     </button>
                 </div>
             ))}
-            <p>{responseMessage}</p>
+            {responseMessage && <p>{responseMessage}</p>}
         </section>
     )
 }
