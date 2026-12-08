@@ -34,7 +34,7 @@ class ChatControllerTest {
                 "pdfDocumentName", "policy.pdf",
                 "page_number", 1
         ));
-        when(chatService.generateChatResponse("What is the refund policy?", List.of(1L)))
+        when(chatService.generateChatResponse("What is the refund policy?", List.of(1L), "conv-1"))
                 .thenReturn(new ChatResponse("14 business days.", List.of(source)));
 
         mockMvc.perform(post("/api/chat")
@@ -42,7 +42,8 @@ class ChatControllerTest {
                         .content("""
                                 {
                                   "userQuery": "What is the refund policy?",
-                                  "documentIds": [1]
+                                  "documentIds": [1],
+                                  "conversationId": "conv-1"
                                 }
                                 """))
                 .andExpect(status().isOk())

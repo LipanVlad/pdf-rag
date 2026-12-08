@@ -23,7 +23,8 @@ public class ChatController {
     public ResponseEntity<ChatResponse> getChatResponse(@Valid @RequestBody ChatRequest chatRequest){
         ChatResponse chatResponse = chatService.generateChatResponse(
                 chatRequest.userQuery(),
-                chatRequest.documentIds()
+                chatRequest.documentIds(),
+                chatRequest.conversationId()
         );
         return ResponseEntity.status(HttpStatus.OK).body(chatResponse);
     }

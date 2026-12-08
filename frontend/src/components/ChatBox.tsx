@@ -36,6 +36,7 @@ function ChatBox() {
     const [sources, setSources] = useState<SourceChunk[]>([])
     const [documents, setDocuments] = useState<PdfDocumentResponse[]>([])
     const [selectedDocIds, setSelectedDocIds] = useState<number[]>([])
+    const [conversationId, setConversationId] = useState(() => crypto.randomUUID())
 
     useEffect(() => {
         async function loadDocuments() {
@@ -60,6 +61,13 @@ function ChatBox() {
         }
     }
 
+    function startNewChat() {
+        setHistory([])
+        setSources([])
+        setErrorMessage("")
+        setConversationId(crypto.randomUUID())
+    }
+
     async function askQuestion(e: FormEvent) {
         e.preventDefault()
         setErrorMessage("")
@@ -71,7 +79,8 @@ function ChatBox() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     userQuery: question,
-                    documentIds: selectedDocIds
+                    documentIds: selectedDocIds,
+                    conversationId: conversationId
                 })
             })
             const data: ChatResponse = await response.json()
@@ -131,6 +140,7 @@ function ChatBox() {
                 onChange={(e)=> setQuestion(e.target.value)}
                 />
                 <button type={"submit"} disabled={isLoading}>{isLoading ? "Thinking..." : "Ask"}</button>
+                <button type={"button"} onClick={startNewChat} disabled={isLoading}>New Chat</button>
             </form>
 
             <p>{errorMessage}</p>

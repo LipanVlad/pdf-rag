@@ -8,7 +8,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -33,12 +36,14 @@ class ChatServiceTest {
     @Mock
     private ChatModel chatModel;
 
+    private ChatMemory chatMemory;
     private ChatService chatService;
 
     @BeforeEach
     void setUp() {
+        chatMemory = MessageWindowChatMemory.builder().maxMessages(10).build();
         ChatClient.Builder builder = ChatClient.builder(chatModel);
-        chatService = new ChatService(vectorStore, builder);
+        chatService = new ChatService(vectorStore, builder, chatMemory);
     }
 
     @Test
@@ -46,7 +51,7 @@ class ChatServiceTest {
         when(vectorStore.similaritySearch(any(SearchRequest.class)))
                 .thenReturn(List.of());
 
-        ChatResponse response = chatService.generateChatResponse("Unrelated question", List.of());
+        ChatResponse response = chatService.generateChatResponse("Unrelated question", List.of(), null);
 
         assertEquals("No relevant documents found.", response.message());
         assertTrue(response.sources().isEmpty());
@@ -63,7 +68,7 @@ class ChatServiceTest {
                 .thenReturn(List.of(chunk));
         stubLlmReply("Within 14 business days.");
 
-        ChatResponse response = chatService.generateChatResponse("What is the refund policy?", List.of());
+        ChatResponse response = chatService.generateChatResponse("What is the refund policy?", List.of(), null);
 
         ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(captor.capture());
@@ -87,7 +92,7 @@ class ChatServiceTest {
                 .thenReturn(List.of(chunk));
         stubLlmReply("100 requests per minute.");
 
-        ChatResponse response = chatService.generateChatResponse("What is the rate limit?", List.of(1L, 2L));
+        ChatResponse response = chatService.generateChatResponse("What is the rate limit?", List.of(1L, 2L), null);
 
         ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(captor.capture());
@@ -97,11 +102,43 @@ class ChatServiceTest {
         assertEquals("100 requests per minute.", response.message());
     }
 
-    private void stubLlmReply(String text) {
+    @Test
+    void rewritesFollowUpQueryUsingConversationHistory() {
+        chatMemory.add("conv-1", List.of(
+                new UserMessage("Who wrote the annual report?"),
+                new AssistantMessage("Elena Vance wrote the annual report.")
+        ));
+
+        Document chunk = new Document("Elena Vance works at Acme Corp as Lead Analyst.", Map.of(
+                "pdfDocumentName", "report.pdf",
+                "page_number", 1
+        ));
         when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
         when(chatModel.call(any(Prompt.class)))
-                .thenReturn(new org.springframework.ai.chat.model.ChatResponse(
-                        List.of(new Generation(new AssistantMessage(text)))
-                ));
+                .thenReturn(
+                        chatReply("Where does Elena Vance work?"),
+                        chatReply("Elena Vance works at Acme Corp.")
+                );
+        when(vectorStore.similaritySearch(any(SearchRequest.class)))
+                .thenReturn(List.of(chunk));
+
+        ChatResponse response = chatService.generateChatResponse("Where does she work?", List.of(), "conv-1");
+
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore).similaritySearch(captor.capture());
+        assertEquals("Where does Elena Vance work?", captor.getValue().getQuery());
+        assertEquals("Elena Vance works at Acme Corp.", response.message());
+        assertEquals(4, chatMemory.get("conv-1").size());
+    }
+
+    private void stubLlmReply(String text) {
+        when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
+        when(chatModel.call(any(Prompt.class))).thenReturn(chatReply(text));
+    }
+
+    private org.springframework.ai.chat.model.ChatResponse chatReply(String text) {
+        return new org.springframework.ai.chat.model.ChatResponse(
+                List.of(new Generation(new AssistantMessage(text)))
+        );
     }
 }

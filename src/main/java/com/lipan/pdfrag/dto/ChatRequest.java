@@ -9,5 +9,6 @@ public record ChatRequest(
         @NotBlank(message = "User query must not be empty")
         @Size(min = 2, max = 1000, message = "Query must be between 2 and 1000 characters")
         String userQuery,
-        List<Long> documentIds
+        List<Long> documentIds,
+        String conversationId
 ) {}
