@@ -19,6 +19,8 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.http.codec.ServerSentEvent;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.Map;
@@ -129,6 +131,77 @@ class ChatServiceTest {
         assertEquals("Where does Elena Vance work?", captor.getValue().getQuery());
         assertEquals("Elena Vance works at Acme Corp.", response.message());
         assertEquals(4, chatMemory.get("conv-1").size());
+    }
+
+    @Test
+    void streamEmitsSourcesThenTokens() {
+        Document chunk = new Document("Refunds take 14 business days.", Map.of(
+                "pdfDocumentName", "policy.pdf",
+                "page_number", 1
+        ));
+        when(vectorStore.similaritySearch(any(SearchRequest.class)))
+                .thenReturn(List.of(chunk));
+        when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.just(chatReply("14 business "), chatReply("days.")));
+
+        List<ServerSentEvent<Object>> events = chatService
+                .streamChatResponse("What is the refund policy?", List.of(), null)
+                .collectList()
+                .block();
+
+        assertNotNull(events);
+        assertEquals(3, events.size());
+        assertEquals("sources", events.get(0).event());
+        assertEquals("token", events.get(1).event());
+        assertEquals(Map.of("text", "14 business "), events.get(1).data());
+        assertEquals("token", events.get(2).event());
+        assertEquals(Map.of("text", "days."), events.get(2).data());
+    }
+
+    @Test
+    void streamEmitsFallbackWithoutCallingLlmWhenNoChunksMatch() {
+        when(vectorStore.similaritySearch(any(SearchRequest.class)))
+                .thenReturn(List.of());
+
+        List<ServerSentEvent<Object>> events = chatService
+                .streamChatResponse("Unrelated question", List.of(), null)
+                .collectList()
+                .block();
+
+        assertNotNull(events);
+        assertEquals(2, events.size());
+        assertEquals("sources", events.get(0).event());
+        assertEquals(List.of(), events.get(0).data());
+        assertEquals("token", events.get(1).event());
+        assertEquals(Map.of("text", "No relevant documents found."), events.get(1).data());
+        verifyNoInteractions(chatModel);
+    }
+
+    @Test
+    void streamEmitsSafeErrorEventWhenLlmFails() {
+        Document chunk = new Document("Sample content.", Map.of(
+                "pdfDocumentName", "policy.pdf",
+                "page_number", 1
+        ));
+        when(vectorStore.similaritySearch(any(SearchRequest.class)))
+                .thenReturn(List.of(chunk));
+        when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.error(new RuntimeException("internal secret error")));
+
+        List<ServerSentEvent<Object>> events = chatService
+                .streamChatResponse("What is in the doc?", List.of(), null)
+                .collectList()
+                .block();
+
+        assertNotNull(events);
+        assertEquals(2, events.size());
+        assertEquals("sources", events.get(0).event());
+        assertEquals("error", events.get(1).event());
+        String errorMessage = (String) ((Map<?, ?>) events.get(1).data()).get("message");
+        assertTrue(errorMessage.contains("Reference ID:"));
+        assertFalse(errorMessage.contains("internal secret error"));
     }
 
     private void stubLlmReply(String text) {

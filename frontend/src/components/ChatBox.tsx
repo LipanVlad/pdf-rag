@@ -1,4 +1,4 @@
-import { useState, useEffect, type FormEvent } from 'react'
+import { useState, useEffect, useRef, type FormEvent } from 'react'
 
 interface PdfDocumentResponse {
     id: number;
@@ -18,9 +18,8 @@ interface SourceChunk {
     };
 }
 
-interface ChatResponse {
+interface ErrorResponse {
     message: string;
-    sources: SourceChunk[];
 }
 
 interface ChatEntry {
@@ -37,6 +36,7 @@ function ChatBox() {
     const [documents, setDocuments] = useState<PdfDocumentResponse[]>([])
     const [selectedDocIds, setSelectedDocIds] = useState<number[]>([])
     const [conversationId, setConversationId] = useState(() => crypto.randomUUID())
+    const abortControllerRef = useRef<AbortController | null>(null)
 
     useEffect(() => {
         async function loadDocuments() {
@@ -50,6 +50,10 @@ function ChatBox() {
             }
         }
         loadDocuments()
+
+        return () => {
+            abortControllerRef.current?.abort()
+        }
     }, [])
 
     function toggleDocument(id: number) {
@@ -62,37 +66,112 @@ function ChatBox() {
     }
 
     function startNewChat() {
+        abortControllerRef.current?.abort()
         setHistory([])
         setSources([])
         setErrorMessage("")
         setConversationId(crypto.randomUUID())
     }
 
+    function handleSseEvent(rawEvent: string) {
+        const lines = rawEvent.split("\n")
+        let eventName = ""
+        const dataLines: string[] = []
+
+        for (const line of lines) {
+            if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim()
+            } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trim())
+            }
+        }
+
+        const dataText = dataLines.join("\n")
+        if (!dataText) return
+
+        if (eventName === "sources") {
+            setSources(JSON.parse(dataText) as SourceChunk[])
+        } else if (eventName === "token") {
+            const payload = JSON.parse(dataText) as { text: string }
+            setHistory((prev) => {
+                if (prev.length === 0) return prev
+                const updated = [...prev]
+                const lastIndex = updated.length - 1
+                updated[lastIndex] = {
+                    ...updated[lastIndex],
+                    llmAnswer: updated[lastIndex].llmAnswer + payload.text
+                }
+                return updated
+            })
+        } else if (eventName === "error") {
+            const payload = JSON.parse(dataText) as { message: string }
+            setErrorMessage("Error: " + payload.message)
+        }
+    }
+
     async function askQuestion(e: FormEvent) {
         e.preventDefault()
         setErrorMessage("")
-        if (!question.trim()) return
+        const askedQuestion = question.trim()
+        if (!askedQuestion) return
+
+        abortControllerRef.current?.abort()
+        const controller = new AbortController()
+        abortControllerRef.current = controller
         setIsLoading(true)
+
         try {
-            const response = await fetch("http://localhost:8080/api/chat", {
+            const response = await fetch("http://localhost:8080/api/chat/stream", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    userQuery: question,
+                    userQuery: askedQuestion,
                     documentIds: selectedDocIds,
                     conversationId: conversationId
-                })
+                }),
+                signal: controller.signal
             })
-            const data: ChatResponse = await response.json()
+
             if (!response.ok) {
-                setErrorMessage("Error: " + data.message)
+                const err: ErrorResponse = await response.json()
+                setErrorMessage("Error: " + err.message)
                 return
             }
 
-            setHistory((prev) => [...prev, { userQuestion: question, llmAnswer: data.message }])
-            setSources(data.sources)
+            if (!response.body) {
+                setErrorMessage("Error: Streaming not supported by browser")
+                return
+            }
+
+            setHistory((prev) => [...prev, { userQuestion: askedQuestion, llmAnswer: "" }])
             setQuestion("")
+
+            const reader = response.body.getReader()
+            const decoder = new TextDecoder()
+            let buffer = ""
+
+            while (true) {
+                const { value, done } = await reader.read()
+                if (done) break
+
+                buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n")
+                const events = buffer.split("\n\n")
+                buffer = events.pop() ?? ""
+
+                for (const rawEvent of events) {
+                    if (rawEvent.trim()) {
+                        handleSseEvent(rawEvent)
+                    }
+                }
+            }
+
+            if (buffer.trim()) {
+                handleSseEvent(buffer)
+            }
         } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") {
+                return
+            }
             console.error("[Chat] Network failure:", error)
             setErrorMessage("Could not reach the backend")
         } finally {
@@ -140,7 +219,7 @@ function ChatBox() {
                 onChange={(e)=> setQuestion(e.target.value)}
                 />
                 <button type={"submit"} disabled={isLoading}>{isLoading ? "Thinking..." : "Ask"}</button>
-                <button type={"button"} onClick={startNewChat} disabled={isLoading}>New Chat</button>
+                <button type={"button"} onClick={startNewChat}>New Chat</button>
             </form>
 
             <p>{errorMessage}</p>

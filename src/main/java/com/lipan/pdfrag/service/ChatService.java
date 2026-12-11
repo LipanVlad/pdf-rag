@@ -11,10 +11,14 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,6 +38,68 @@ public class ChatService {
 
     public ChatResponse generateChatResponse(String userQuery, List<Long> documentIds, String conversationId) {
         boolean hasConversation = conversationId != null && !conversationId.isBlank();
+        List<Document> similarDocuments = searchSimilarDocuments(userQuery, documentIds, conversationId, hasConversation);
+        if (similarDocuments.isEmpty()) {
+            return new ChatResponse("No relevant documents found.", similarDocuments);
+        }
+
+        String llmResponse = buildPromptSpec(userQuery, similarDocuments, conversationId, hasConversation)
+                .call()
+                .content();
+
+        log.info("LLM response generated successfully.");
+        return new ChatResponse(llmResponse, similarDocuments);
+    }
+
+    public Flux<ServerSentEvent<Object>> streamChatResponse(String userQuery, List<Long> documentIds, String conversationId) {
+        boolean hasConversation = conversationId != null && !conversationId.isBlank();
+        List<Document> similarDocuments = searchSimilarDocuments(userQuery, documentIds, conversationId, hasConversation);
+
+        Flux<ServerSentEvent<Object>> sourcesEvent = Flux.just(
+                ServerSentEvent.<Object>builder()
+                        .event("sources")
+                        .data(similarDocuments)
+                        .build()
+        );
+
+        if (similarDocuments.isEmpty()) {
+            Flux<ServerSentEvent<Object>> emptyReply = Flux.just(
+                    ServerSentEvent.<Object>builder()
+                            .event("token")
+                            .data(Map.of("text", "No relevant documents found."))
+                            .build()
+            );
+            return Flux.concat(sourcesEvent, emptyReply);
+        }
+
+        Flux<ServerSentEvent<Object>> tokenEvents = buildPromptSpec(userQuery, similarDocuments, conversationId, hasConversation)
+                .stream()
+                .content()
+                .filter(token -> token != null && !token.isEmpty())
+                .map(token -> ServerSentEvent.<Object>builder()
+                        .event("token")
+                        .data(Map.of("text", token))
+                        .build())
+                .onErrorResume(ex -> {
+                    String errorId = UUID.randomUUID().toString().substring(0, 8);
+                    log.error("Streaming error [errorId={}]: ", errorId, ex);
+                    return Flux.just(
+                            ServerSentEvent.<Object>builder()
+                                    .event("error")
+                                    .data(Map.of("message", "Streaming failed. Reference ID: " + errorId))
+                                    .build()
+                    );
+                });
+
+        return Flux.concat(sourcesEvent, tokenEvents);
+    }
+
+    private List<Document> searchSimilarDocuments(
+            String userQuery,
+            List<Long> documentIds,
+            String conversationId,
+            boolean hasConversation
+    ) {
         String searchQuery = hasConversation
                 ? rewriteQueryIfNeeded(userQuery, conversationId)
                 : userQuery;
@@ -59,15 +125,20 @@ public class ChatService {
                 searchQuery, validIds, SIMILARITY_THRESHOLD);
 
         List<Document> similarDocuments = vectorStore.similaritySearch(searchRequest);
-        if (similarDocuments.isEmpty()) {
-            return new ChatResponse("No relevant documents found.", similarDocuments);
-        }
-
         similarDocuments.forEach(doc -> log.info("Matched chunk: pdf='{}', page={}, score={}",
                 doc.getMetadata().get("pdfDocumentName"),
                 doc.getMetadata().get("page_number"),
                 doc.getScore()));
 
+        return similarDocuments;
+    }
+
+    private ChatClient.ChatClientRequestSpec buildPromptSpec(
+            String userQuery,
+            List<Document> similarDocuments,
+            String conversationId,
+            boolean hasConversation
+    ) {
         String context = similarDocuments.stream()
                 .map(Document::getText)
                 .collect(Collectors.joining("\n\n---\n\n"));
@@ -92,10 +163,7 @@ public class ChatService {
                     .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
         }
 
-        String llmResponse = promptSpec.call().content();
-
-        log.info("LLM response generated successfully.");
-        return new ChatResponse(llmResponse, similarDocuments);
+        return promptSpec;
     }
 
     private String rewriteQueryIfNeeded(String userQuery, String conversationId) {
