@@ -41,19 +41,32 @@ function PdfUploader({ onUploadSuccess }: PdfUploaderProps) {
 
     return (
         <section>
-            <h2>1. Upload a PDF</h2>
+            <div className="section-head">
+                <h2 className="section-title">Upload</h2>
+            </div>
 
-            <input
-                type="file"
-                accept="application/pdf"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-            />
+            <div className="upload-row">
+                <input
+                    className="file-input"
+                    type="file"
+                    accept="application/pdf"
+                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                />
 
-            <button onClick={handleUpload} disabled={!selectedFile || isUploading}>
-                {isUploading ? "Uploading..." : "Upload PDF"}
-            </button>
+                <button
+                    className="btn btn-primary"
+                    onClick={handleUpload}
+                    disabled={!selectedFile || isUploading}
+                >
+                    {isUploading ? "Uploading..." : "Upload"}
+                </button>
+            </div>
 
-            <p>{uploadStatus}</p>
+            {uploadStatus && (
+                <p className={`status-line${uploadStatus.startsWith("Error") || uploadStatus.startsWith("Could not") ? " error" : ""}`}>
+                    {uploadStatus}
+                </p>
+            )}
         </section>
     )
 }

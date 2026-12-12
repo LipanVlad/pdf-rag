@@ -1,14 +1,18 @@
 package com.lipan.pdfrag.controller;
 
 import com.lipan.pdfrag.dto.DocumentUploadResponse;
+import com.lipan.pdfrag.dto.PdfContentResponse;
 import com.lipan.pdfrag.dto.PdfDocumentResponse;
 import com.lipan.pdfrag.service.IngestionService;
-import jakarta.validation.Valid;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @CrossOrigin(origins = "http://localhost:5173")
@@ -23,6 +27,20 @@ public class DocumentController {
     public ResponseEntity<List<PdfDocumentResponse>> getDocuments(){
         return ResponseEntity.status(HttpStatus.OK).body(ingestionService.getAllDocuments());
     }
+
+    @GetMapping("/api/documents/{id}/content")
+    public ResponseEntity<byte[]> getDocumentContent(@PathVariable Long id) {
+        PdfContentResponse content = ingestionService.getDocumentContent(id);
+        ContentDisposition disposition = ContentDisposition.inline()
+                .filename(content.fileName(), StandardCharsets.UTF_8)
+                .build();
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(content.data());
+    }
+
     @DeleteMapping("/api/documents/{id}")
     public ResponseEntity<String> deleteDocument(@PathVariable Long id){
         String response = ingestionService.deleteDocument(id);

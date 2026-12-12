@@ -180,75 +180,109 @@ function ChatBox() {
     }
 
     return (
-        <section>
-            <h2>2. Ask a Question</h2>
-
-            <div>
-                <h3>PDF Vault</h3>
-                <p>
-                    {selectedDocIds.length === 0
-                        ? "Searching: All PDFs"
-                        : `Searching: ${selectedDocIds.length} selected PDF(s)`}
-                </p>
-                {documents.map((doc) => (
-                    <div key={doc.id}>
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={selectedDocIds.includes(doc.id)}
-                                onChange={() => toggleDocument(doc.id)}
-                            />
-                            {" "}{doc.fileName} ({doc.chunkCount} chunks)
-                        </label>
+        <div className="page-stack">
+            <div className="scope-bar">
+                <div className="scope-top">
+                    <span className="muted">
+                        {selectedDocIds.length === 0
+                            ? "Searching all documents"
+                            : `Searching ${selectedDocIds.length} selected`}
+                    </span>
+                    <div className="scope-actions">
+                        {selectedDocIds.length > 0 && (
+                            <button
+                                type="button"
+                                className="btn-link"
+                                onClick={() => setSelectedDocIds([])}
+                            >
+                                Clear filter
+                            </button>
+                        )}
+                        <button type="button" className="btn-link" onClick={startNewChat}>
+                            New chat
+                        </button>
                     </div>
-                ))}
-                {selectedDocIds.length > 0 && (
-                    <button type="button" onClick={() => setSelectedDocIds([])}>
-                        Clear Selection
-                    </button>
+                </div>
+
+                {documents.length === 0 ? (
+                    <p className="muted">No documents uploaded yet.</p>
+                ) : (
+                    <div className="scope-list">
+                        {documents.map((doc) => {
+                            const isSelected = selectedDocIds.includes(doc.id)
+                            return (
+                                <label
+                                    key={doc.id}
+                                    className={`scope-chip${isSelected ? " selected" : ""}`}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={() => toggleDocument(doc.id)}
+                                    />
+                                    <span>{doc.fileName}</span>
+                                </label>
+                            )
+                        })}
+                    </div>
                 )}
             </div>
 
-            <hr />
-
-            <form onSubmit={(e) => askQuestion(e)}>
-                <input
-                type={"text"}
-                placeholder={"Ask a question"}
-                value={question}
-                onChange={(e)=> setQuestion(e.target.value)}
-                />
-                <button type={"submit"} disabled={isLoading}>{isLoading ? "Thinking..." : "Ask"}</button>
-                <button type={"button"} onClick={startNewChat}>New Chat</button>
-            </form>
-
-            <p>{errorMessage}</p>
-
-            {
-                history.map((entry, index) => (
-                <div key={index}>
-                    <p>Q: {entry.userQuestion}</p>
-                    <p>A: {entry.llmAnswer}</p>
-                    <hr />
-                </div>
-            ))}
-
-            {sources.length > 0 && (
-                <div>
-                    <h3>Raw Source Chunks ({sources.length})</h3>
-                    {sources.map((chunk) => (
-                        <div key={chunk.id}>
-                            <p>Pdf name: {chunk.metadata.pdfDocumentName}</p>
-                            <p>Page {chunk.metadata.page_number}</p>
-                            <p>
-                                Match: {chunk.score != null ? `${Math.round(chunk.score * 100)}%` : "N/A"}
-                            </p>
-                            <p>{chunk.text}</p>
+            {history.length === 0 ? (
+                <p className="empty-state">Ask a question about your documents.</p>
+            ) : (
+                <div className="chat-thread">
+                    {history.map((entry, index) => (
+                        <div key={index} className="chat-turn">
+                            <div className="msg-user">{entry.userQuestion}</div>
+                            <div className="msg-assistant">
+                                {entry.llmAnswer || (
+                                    isLoading && index === history.length - 1
+                                        ? <span className="msg-thinking">Thinking...</span>
+                                        : ""
+                                )}
+                            </div>
                         </div>
                     ))}
                 </div>
             )}
-        </section>
+
+            {errorMessage && (
+                <p className="status-line error">{errorMessage}</p>
+            )}
+
+            <form className="chat-form" onSubmit={(e) => askQuestion(e)}>
+                <input
+                    className="chat-input"
+                    type="text"
+                    placeholder="Ask a question..."
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                />
+                <button className="btn btn-primary" type="submit" disabled={isLoading}>
+                    {isLoading ? "..." : "Ask"}
+                </button>
+            </form>
+
+            {sources.length > 0 && (
+                <details className="sources-details">
+                    <summary className="sources-summary">
+                        Sources ({sources.length})
+                    </summary>
+                    <div className="sources-list">
+                        {sources.map((chunk) => (
+                            <div key={chunk.id} className="source-item">
+                                <div className="source-meta">
+                                    {chunk.metadata.pdfDocumentName} · p. {chunk.metadata.page_number} ·{" "}
+                                    {chunk.score != null ? `${Math.round(chunk.score * 100)}% match` : "N/A"}
+                                </div>
+                                <p className="source-text">{chunk.text}</p>
+                            </div>
+                        ))}
+                    </div>
+                </details>
+            )}
+        </div>
     )
 }
 

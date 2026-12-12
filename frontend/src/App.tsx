@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
 import PdfUploader from './components/PdfUploader'
 import ChatBox from './components/ChatBox'
 import DocumentList from './components/DocumentList'
@@ -9,30 +9,37 @@ function App() {
 
     return (
         <BrowserRouter>
-            <div>
-                <h1>PDF Assistant</h1>
-                <nav style={{ display: "flex", gap: "15px", marginBottom: "20px" }}>
-                    <Link to="/" children={"Manage Documents"} />
-                    <Link to="/chat">Ask Questions</Link>
-                </nav>
-                <hr />
-                <Routes>
-                    <Route
-                        path="/"
-                        element={
-                            <div>
-                                <DocumentList refreshList={refreshList} />
-                                <hr />
-                                <PdfUploader onUploadSuccess={() => setRefreshList(refreshList + 1)} />
-                            </div>
-                        }
-                    />
+            <div className="app-shell">
+                <header className="app-header">
+                    <span className="app-title">pdf-rag</span>
+                    <nav className="app-nav">
+                        <NavLink to="/" end className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
+                            Documents
+                        </NavLink>
+                        <NavLink to="/chat" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
+                            Chat
+                        </NavLink>
+                    </nav>
+                </header>
 
-                    <Route
-                        path="/chat"
-                        element={<ChatBox />}
-                    />
-                </Routes>
+                <main>
+                    <Routes>
+                        <Route
+                            path="/"
+                            element={
+                                <div className="page-stack">
+                                    <PdfUploader onUploadSuccess={() => setRefreshList(refreshList + 1)} />
+                                    <DocumentList refreshList={refreshList} />
+                                </div>
+                            }
+                        />
+
+                        <Route
+                            path="/chat"
+                            element={<ChatBox />}
+                        />
+                    </Routes>
+                </main>
             </div>
         </BrowserRouter>
     )

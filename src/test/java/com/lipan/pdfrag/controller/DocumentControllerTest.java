@@ -1,23 +1,29 @@
 package com.lipan.pdfrag.controller;
 
+import com.lipan.pdfrag.dto.PdfContentResponse;
 import com.lipan.pdfrag.dto.PdfDocumentResponse;
 import com.lipan.pdfrag.service.IngestionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.NoSuchElementException;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -65,5 +71,29 @@ class DocumentControllerTest {
         mockMvc.perform(delete("/api/documents/5"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Pdf with id: 5 has been deleted!"));
+    }
+
+    @Test
+    void getDocumentContentReturnsInlinePdf() throws Exception {
+        byte[] pdfBytes = "%PDF-1.4 hello".getBytes();
+        when(ingestionService.getDocumentContent(5L))
+                .thenReturn(new PdfContentResponse("handbook.pdf", pdfBytes));
+
+        mockMvc.perform(get("/api/documents/5/content"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("inline")))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("handbook.pdf")))
+                .andExpect(content().bytes(pdfBytes));
+    }
+
+    @Test
+    void getDocumentContentReturnsNotFoundWhenMissing() throws Exception {
+        when(ingestionService.getDocumentContent(99L))
+                .thenThrow(new NoSuchElementException("Document with id 99 not found"));
+
+        mockMvc.perform(get("/api/documents/99/content"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Document with id 99 not found"));
     }
 }
