@@ -1,7 +1,8 @@
 package com.lipan.pdfrag.config;
 
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import com.lipan.pdfrag.repository.ChatConversationRepository;
+import com.lipan.pdfrag.repository.ChatMessageRepository;
+import com.lipan.pdfrag.service.PostgresChatMemory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -9,9 +10,10 @@ import org.springframework.context.annotation.Configuration;
 public class ChatConfig {
 
     @Bean
-    public ChatMemory chatMemory() {
-        return MessageWindowChatMemory.builder()
-                .maxMessages(10)
-                .build();
+    public PostgresChatMemory chatMemory(
+            ChatConversationRepository conversationRepository,
+            ChatMessageRepository messageRepository
+    ) {
+        return new PostgresChatMemory(conversationRepository, messageRepository);
     }
 }

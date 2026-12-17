@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, NavLink, Link } from 'react-router-dom'
 import PdfUploader from './components/PdfUploader'
 import ChatBox from './components/ChatBox'
 import DocumentList from './components/DocumentList'
@@ -11,7 +11,7 @@ function App() {
         <BrowserRouter>
             <div className="app-shell">
                 <header className="app-header">
-                    <span className="app-title">pdf-rag</span>
+                    <Link to="/" className="app-title">pdf-rag</Link>
                     <nav className="app-nav">
                         <NavLink to="/" end className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
                             Documents

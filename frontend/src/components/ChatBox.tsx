@@ -27,16 +27,60 @@ interface ChatEntry {
     llmAnswer: string;
 }
 
+interface ChatConversationResponse {
+    id: string;
+    title: string;
+    updatedAt: string;
+}
+
+interface ChatMessageResponse {
+    id: number;
+    role: string;
+    content: string;
+    createdAt: string;
+}
+
+function toChatEntries(messages: ChatMessageResponse[]): ChatEntry[] {
+    const entries: ChatEntry[] = []
+    for (const msg of messages) {
+        if (msg.role === "USER") {
+            entries.push({ userQuestion: msg.content, llmAnswer: "" })
+        } else if (msg.role === "ASSISTANT") {
+            if (entries.length === 0) {
+                entries.push({ userQuestion: "", llmAnswer: msg.content })
+            } else {
+                entries[entries.length - 1] = {
+                    ...entries[entries.length - 1],
+                    llmAnswer: msg.content
+                }
+            }
+        }
+    }
+    return entries
+}
+
 function ChatBox() {
     const [question, setQuestion] = useState("")
     const [history, setHistory] = useState<ChatEntry[]>([])
+    const [conversations, setConversations] = useState<ChatConversationResponse[]>([])
     const [errorMessage, setErrorMessage] = useState("")
     const [isLoading, setIsLoading] = useState(false)
     const [sources, setSources] = useState<SourceChunk[]>([])
     const [documents, setDocuments] = useState<PdfDocumentResponse[]>([])
     const [selectedDocIds, setSelectedDocIds] = useState<number[]>([])
-    const [conversationId, setConversationId] = useState(() => crypto.randomUUID())
+    const [conversationId, setConversationId] = useState<string>(() => crypto.randomUUID())
     const abortControllerRef = useRef<AbortController | null>(null)
+
+    async function loadConversations() {
+        try {
+            const response = await fetch("http://localhost:8080/api/chats")
+            if (!response.ok) return
+            const data: ChatConversationResponse[] = await response.json()
+            setConversations(data)
+        } catch (error) {
+            console.error("[Chat] Failed to load conversations:", error)
+        }
+    }
 
     useEffect(() => {
         async function loadDocuments() {
@@ -50,6 +94,7 @@ function ChatBox() {
             }
         }
         loadDocuments()
+        loadConversations()
 
         return () => {
             abortControllerRef.current?.abort()
@@ -71,6 +116,45 @@ function ChatBox() {
         setSources([])
         setErrorMessage("")
         setConversationId(crypto.randomUUID())
+    }
+
+    async function selectConversation(id: string) {
+        abortControllerRef.current?.abort()
+        setErrorMessage("")
+        setSources([])
+        try {
+            const response = await fetch(`http://localhost:8080/api/chats/${id}/messages`)
+            if (!response.ok) {
+                setErrorMessage("Error: Could not load conversation")
+                return
+            }
+            const messages: ChatMessageResponse[] = await response.json()
+            setConversationId(id)
+            setHistory(toChatEntries(messages))
+        } catch (error) {
+            console.error("[Chat] Failed to load messages:", error)
+            setErrorMessage("Could not reach the backend")
+        }
+    }
+
+    async function deleteConversation(id: string) {
+        setErrorMessage("")
+        try {
+            const response = await fetch(`http://localhost:8080/api/chats/${id}`, {
+                method: "DELETE"
+            })
+            if (!response.ok) {
+                setErrorMessage("Error: Could not delete conversation")
+                return
+            }
+            setConversations((prev) => prev.filter((c) => c.id !== id))
+            if (id === conversationId) {
+                startNewChat()
+            }
+        } catch (error) {
+            console.error("[Chat] Failed to delete conversation:", error)
+            setErrorMessage("Could not reach the backend")
+        }
     }
 
     function handleSseEvent(rawEvent: string) {
@@ -168,6 +252,8 @@ function ChatBox() {
             if (buffer.trim()) {
                 handleSseEvent(buffer)
             }
+
+            await loadConversations()
         } catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") {
                 return
@@ -227,6 +313,41 @@ function ChatBox() {
                     </div>
                 )}
             </div>
+
+            {conversations.length > 0 && (
+                <div className="history-bar">
+                    <div className="history-top">
+                        <span className="muted">History ({conversations.length})</span>
+                    </div>
+                    <div className="history-list">
+                        {conversations.map((conv) => {
+                            const isActive = conv.id === conversationId
+                            return (
+                                <div
+                                    key={conv.id}
+                                    className={`history-item${isActive ? " active" : ""}`}
+                                >
+                                    <button
+                                        type="button"
+                                        className="history-title-btn"
+                                        onClick={() => selectConversation(conv.id)}
+                                    >
+                                        {conv.title}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-link btn-link-danger history-delete-btn"
+                                        onClick={() => deleteConversation(conv.id)}
+                                        aria-label={`Delete ${conv.title}`}
+                                    >
+                                        Delete
+                                    </button>
+                                </div>
+                            )
+                        })}
+                    </div>
+                </div>
+            )}
 
             {history.length === 0 ? (
                 <p className="empty-state">Ask a question about your documents.</p>

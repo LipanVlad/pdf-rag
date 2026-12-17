@@ -6,7 +6,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -40,7 +42,11 @@ public class ChatService {
         boolean hasConversation = conversationId != null && !conversationId.isBlank();
         List<Document> similarDocuments = searchSimilarDocuments(userQuery, documentIds, conversationId, hasConversation);
         if (similarDocuments.isEmpty()) {
-            return new ChatResponse("No relevant documents found.", similarDocuments);
+            String fallback = "No relevant documents found.";
+            if (hasConversation) {
+                chatMemory.add(conversationId, List.of(new UserMessage(userQuery), new AssistantMessage(fallback)));
+            }
+            return new ChatResponse(fallback, similarDocuments);
         }
 
         String llmResponse = buildPromptSpec(userQuery, similarDocuments, conversationId, hasConversation)
@@ -63,10 +69,14 @@ public class ChatService {
         );
 
         if (similarDocuments.isEmpty()) {
+            String fallback = "No relevant documents found.";
+            if (hasConversation) {
+                chatMemory.add(conversationId, List.of(new UserMessage(userQuery), new AssistantMessage(fallback)));
+            }
             Flux<ServerSentEvent<Object>> emptyReply = Flux.just(
                     ServerSentEvent.<Object>builder()
                             .event("token")
-                            .data(Map.of("text", "No relevant documents found."))
+                            .data(Map.of("text", fallback))
                             .build()
             );
             return Flux.concat(sourcesEvent, emptyReply);

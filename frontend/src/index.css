@@ -73,6 +73,12 @@ body {
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
+  text-decoration: none;
+  transition: color 0.14s ease;
+}
+
+.app-title:hover {
+  color: var(--cobalt);
 }
 
 .app-nav {
@@ -434,6 +440,72 @@ body {
 
 .scope-chip input[type='checkbox']:focus-visible {
   outline: none;
+}
+
+.history-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.history-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.history-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.history-item:hover {
+  background: var(--sheet);
+  border-color: var(--rule);
+}
+
+.history-item.active {
+  background: var(--tint-cobalt);
+  border-color: var(--cobalt-rule);
+}
+
+.history-title-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-delete-btn {
+  flex-shrink: 0;
+  font-size: 12.5px;
 }
 
 .chat-thread {
